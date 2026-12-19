@@ -13,6 +13,7 @@ import ParkStreetModule from "./components/ParkStreetModule.jsx"
 import OperationsPlansModule from "./components/OperationsPlansModule.jsx"
 import NightShiftReportModule from "./components/NightShiftReportModule.jsx"
 import ViolationsModule from "./components/ViolationsModule.jsx"
+import WhatsAppOpsModule from "./components/WhatsAppOpsModule.jsx"
 import AICommandCenter from "./components/AICommandCenter.jsx"
 import { useSnags } from "./hooks/useSnags.js"
 import { useAuth }  from "./hooks/useAuth.js"
@@ -283,6 +284,14 @@ export default function App() {
               📅 {tr("خطط التشغيل والتقارير (اللاندسكيب • السبايدر • المكافحة • النظافة)", "Operations Plans & Reports (Daily • Weekly • Monthly)")}
             </button>
           )}
+          {canUser(user, "whatsapp-ops", "view") && (
+            <button
+              style={{ ...s.tab, ...(activeTab === "whatsapp-ops" ? { ...s.activeTab, background: "linear-gradient(135deg, #059669, #0284c7)", color: "#ecfdf5" } : {}) }}
+              onClick={() => setActiveTab("whatsapp-ops")}
+            >
+              💬 {tr("متابعة واتساب والشيفتات", "WhatsApp Ops & Shifts")}
+            </button>
+          )}
           {canUser(user, "park-street", "view") && (
             <button 
               style={{ ...s.tab, ...(activeTab === "park-street" ? { ...s.activeTab, background: "linear-gradient(135deg, #0e7490, #4c1d95)", color: "#f0f9ff" } : {}) }}
@@ -364,6 +373,50 @@ export default function App() {
           <>
             {/* Quick-access banners to Night Shift Report, Operations Plans, Park St. Inspection & Restroom Snag Center */}
             <div className="quick-banners-grid">
+              {canUser(user, "whatsapp-ops", "view") && (
+                <div
+                  onClick={() => setActiveTab("whatsapp-ops")}
+                  style={{
+                    background: "linear-gradient(135deg, rgba(5,150,105,0.34), rgba(2,132,199,0.45))",
+                    border: "1px solid #10b981",
+                    borderRadius: 14,
+                    padding: "12px 16px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 10,
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 24 }}>💬</span>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: "#ecfdf5" }}>
+                        {tr("WHATSAPP OPS | متابعة جروبات الواتساب والـ 3 شيفتات", "WHATSAPP OPS | Live Groups & 3-Shift Tracker")}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#a7f3d0" }}>
+                        {tr(
+                          "🤖 تحليل تلقائي للرسائل والمنشن (@) • ملخص تنفيذي يومي • تذكير تلقائي على الجروب (صباحي/مسائي/ليلي)",
+                          "🤖 Auto message & @mention parsing • Daily executive summary • Auto group reminders (Morning/Evening/Night)"
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <span style={{
+                    background: "#059669",
+                    color: "#fff",
+                    fontWeight: 800,
+                    fontSize: 11,
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    whiteSpace: "nowrap",
+                  }}>
+                    {tr("فتح مركز واتساب ←", "Open WhatsApp Ops →")}
+                  </span>
+                </div>
+              )}
+
               {canUser(user, "night-report", "view") && (
                 <div
                   onClick={() => setActiveTab("night-report")}
@@ -631,6 +684,7 @@ export default function App() {
           />
         )}
         {activeTab === "operations-plans" && canUser(user, "operations-plans", "view") && <OperationsPlansModule currentUser={user} notify={notify} onAddSnag={addSnag} />}
+        {activeTab === "whatsapp-ops" && canUser(user, "whatsapp-ops", "view") && <WhatsAppOpsModule currentUser={user} notify={notify} onAddSnag={addSnag} />}
         {activeTab === "park-street" && canUser(user, "park-street", "view") && <ParkStreetModule currentUser={user} notify={notify} onAddSnag={addSnag} />}
         {activeTab === "restrooms" && canUser(user, "restrooms", "view") && <RestroomsModule currentUser={user} notify={notify} onAddSnag={addSnag} />}
         {activeTab === "units" && canUser(user, "units", "view") && <UnitsModule currentUser={user} notify={notify} />}

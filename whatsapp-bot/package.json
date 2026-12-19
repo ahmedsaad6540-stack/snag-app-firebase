@@ -1,16 +1,24 @@
 {
-  "name": "park-street-whatsapp-shift-bot",
+  "name": "snag-whatsapp-ops-bot",
   "version": "1.0.0",
-  "description": "Automated WhatsApp Web Bot for Park Street Mall 3-Shift Operations (Maintenance, Operations, Security, Housekeeping, Safety)",
+  "private": true,
   "type": "module",
-  "main": "index.js",
+  "description": "24/7 WhatsApp operational group listener, AI shift analyzer & automatic group reminder service for snag-app-firebase",
+  "main": "src/index.js",
   "scripts": {
-    "start": "node --env-file=../snag-app/.env index.js"
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "check": "node --check src/index.js && node --check src/firebase.js && node --check src/shifts.js && node --check src/aiAnalyzer.js && node --check src/reminders.js && node --check src/whatsapp.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   },
   "dependencies": {
-    "firebase": "^10.12.0",
+    "@whiskeysockets/baileys": "^6.7.18",
+    "dotenv": "^16.4.7",
+    "firebase-admin": "^12.7.0",
     "node-cron": "^3.0.3",
-    "qrcode-terminal": "^0.12.0",
-    "whatsapp-web.js": "^1.25.0"
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
   }
 }

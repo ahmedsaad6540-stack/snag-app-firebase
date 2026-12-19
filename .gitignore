@@ -30,3 +30,9 @@ Thumbs.db
 *.log
 
 dev-dist/
+
+# WhatsApp bot session credentials & Firebase Admin service account keys
+whatsapp-bot/auth_info/
+**/auth_info/
+**/serviceAccountKey*.json
+*-firebase-adminsdk-*.json
