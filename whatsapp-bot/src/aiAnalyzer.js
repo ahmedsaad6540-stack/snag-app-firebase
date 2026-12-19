@@ -1,5 +1,9 @@
 import { shiftToArabic, formatShortDateAr } from "./shifts.js"
 
+const OPENAI_API_KEY = () => (process.env.OPENAI_API_KEY || "").trim()
+const OPENAI_MODEL = () => (process.env.OPENAI_MODEL || "gpt-4o-mini").trim()
+const OPENAI_BASE_URL = () => (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").trim().replace(/\/+$/, "")
+const OPENAI_WHISPER_MODEL = () => (process.env.OPENAI_WHISPER_MODEL || "whisper-1").trim()
 const GEMINI_API_KEY = () => (process.env.GEMINI_API_KEY || "").trim()
 const GEMINI_MODEL = () => (process.env.GEMINI_MODEL || "gemini-2.0-flash").trim()
 
@@ -126,6 +130,75 @@ function ruleBasedAnalyzeMessage({ text, quotedText, groupDept, hasMentions, med
   return { action: "ignore", reason: "no_task_signal", confidence: 0.6 }
 }
 
+async function transcribeAudioOpenAI(audioBuffer, mimeType = "audio/ogg") {
+  const apiKey = OPENAI_API_KEY()
+  if (!apiKey || !audioBuffer?.length) return ""
+  const ext = mimeType.includes("mpeg") || mimeType.includes("mp3") ? "mp3" : mimeType.includes("wav") ? "wav" : mimeType.includes("mp4") || mimeType.includes("m4a") ? "m4a" : "ogg"
+  const form = new FormData()
+  form.append("file", new Blob([audioBuffer], { type: mimeType }), `voice.${ext}`)
+  form.append("model", OPENAI_WHISPER_MODEL())
+  form.append("language", "ar")
+
+  const res = await fetch(`${OPENAI_BASE_URL()}/audio/transcriptions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: form,
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "")
+    throw new Error(`Whisper ${res.status}: ${errText.slice(0, 160)}`)
+  }
+  const data = await res.json()
+  return String(data?.text || "").trim()
+}
+
+async function callOpenAIJSON({ systemInstruction, userText, imageBuffer = null, imageMimeType = null }) {
+  const apiKey = OPENAI_API_KEY()
+  if (!apiKey) return null
+
+  const userContent = imageBuffer && imageMimeType && imageBuffer.length <= 4 * 1024 * 1024
+    ? [
+        { type: "text", text: userText },
+        {
+          type: "image_url",
+          image_url: {
+            url: `data:${imageMimeType};base64,${imageBuffer.toString("base64")}`,
+          },
+        },
+      ]
+    : userText
+
+  const messages = []
+  if (systemInstruction) messages.push({ role: "system", content: systemInstruction })
+  messages.push({ role: "user", content: userContent })
+
+  const res = await fetch(`${OPENAI_BASE_URL()}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: OPENAI_MODEL(),
+      messages,
+      temperature: 0.15,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(30000),
+  })
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "")
+    throw new Error(`OpenAI API ${res.status}: ${errText.slice(0, 200)}`)
+  }
+
+  const data = await res.json()
+  const textOut = data?.choices?.[0]?.message?.content
+  if (!textOut) return null
+  return JSON.parse(textOut)
+}
+
 async function callGeminiJSON(parts, systemInstruction) {
   const apiKey = GEMINI_API_KEY()
   if (!apiKey) return null
@@ -178,21 +251,21 @@ export async function analyzeMessage({
   mediaType = "text",
 }) {
   const hasMentions = mentionedNames.length > 0
-  const apiKey = GEMINI_API_KEY()
+  const openAiKey = OPENAI_API_KEY()
+  const geminiKey = GEMINI_API_KEY()
 
-  if (!apiKey) {
+  if (!openAiKey && !geminiKey) {
     return {
       ...ruleBasedAnalyzeMessage({ text, quotedText, groupDept, hasMentions, mediaType }),
       engine: "rules",
     }
   }
 
-  try {
-    const openListStr = openTasksContext.slice(0, 15).map(t => (
-      `- id="${t.id}" | title="${t.title}" | dept=${t.dept} | status=${t.status} | assignee="${t.assigneeName || "غير محدد"}"`
-    )).join("\n")
+  const openListStr = openTasksContext.slice(0, 15).map(t => (
+    `- id="${t.id}" | title="${t.title}" | dept=${t.dept} | status=${t.status} | assignee="${t.assigneeName || "غير محدد"}"`
+  )).join("\n")
 
-    const systemPrompt = `أنت محلل عمليات تشغيلية محترف لمركز تجاري وإداري في مصر (صيانة، تشغيل، أمن، نظافة/هاوس كيبنج، سيفتي، لاندسكيب).
+  const systemPrompt = `أنت محلل عمليات تشغيلية محترف لمركز تجاري وإداري في مصر (صيانة، تشغيل، أمن، نظافة/هاوس كيبنج، سيفتي، لاندسكيب).
 مهمتك تحليل رسالة واردة من جروب واتساب تشغيلي وتصنيفها بدقة عالية، مع فهم اللهجة المصرية العامية.
 أعد كائن JSON فقط بالحقول التالية:
 {
@@ -214,42 +287,92 @@ export async function analyzeMessage({
 - ردود مثل "جاري" / "شغالين" / "مستني قطعة غيار" / "في الطريق" => "update_task" مع status="in_progress".
 - أي بلاغ عطل أو أوردر صيانة أو تكليف بـ @mention أو طلب تشغيلي جديد => "create_task" مع status="open".`
 
-    const userText = [
-      `الجروب: ${groupName} (القسم الافتراضي: ${groupDept})`,
-      `الراسل: ${senderName || "غير معروف"}`,
-      hasMentions ? `الأشخاص المعمول لهم منشن (@): ${mentionedNames.join("، ")}` : `منشن: لا يوجد`,
-      quotedText ? `رداً على رسالة: "${quotedText}"` : "",
-      `الرسالة الحالية (${mediaType}): "${text || "(بدون نص)"}"`,
-      openListStr ? `أحدث المهام المفتوحة في هذا الجروب:\n${openListStr}` : `لا توجد مهام مفتوحة حالياً في هذا الجروب.`,
-    ].filter(Boolean).join("\n")
+  let effectiveText = String(text || "").trim()
 
-    const parts = [{ text: userText }]
-    if (mediaBuffer && mediaMimeType && mediaBuffer.length <= 4 * 1024 * 1024) {
-      parts.push({
-        inlineData: {
-          mimeType: mediaMimeType,
-          data: mediaBuffer.toString("base64"),
-        },
-      })
-    }
-
-    const parsed = await callGeminiJSON(parts, systemPrompt)
-    if (parsed && ["create_task", "update_task", "close_task", "ignore"].includes(parsed.action)) {
-      return {
-        ...parsed,
-        dept: parsed.dept || groupDept || "operations",
-        category: parsed.category || deptToArabic(parsed.dept || groupDept),
-        location: parsed.location || "",
-        priority: ["urgent", "normal", "low"].includes(parsed.priority) ? parsed.priority : "normal",
-        engine: "gemini",
+  // 1) Try OpenAI GPT (+ Whisper for voice notes, Vision for images) first if configured
+  if (openAiKey) {
+    try {
+      if (mediaType === "audio" && mediaBuffer && !effectiveText) {
+        try {
+          effectiveText = await transcribeAudioOpenAI(mediaBuffer, mediaMimeType || "audio/ogg")
+        } catch (wErr) {
+          console.warn("[aiAnalyzer] Whisper transcription skipped:", wErr.message)
+        }
       }
+
+      const userText = [
+        `الجروب: ${groupName} (القسم الافتراضي: ${groupDept})`,
+        `الراسل: ${senderName || "غير معروف"}`,
+        hasMentions ? `الأشخاص المعمول لهم منشن (@): ${mentionedNames.join("، ")}` : `منشن: لا يوجد`,
+        quotedText ? `رداً على رسالة: "${quotedText}"` : "",
+        `الرسالة الحالية (${mediaType}): "${effectiveText || "(بدون نص)"}"`,
+        openListStr ? `أحدث المهام المفتوحة في هذا الجروب:\n${openListStr}` : `لا توجد مهام مفتوحة حالياً في هذا الجروب.`,
+      ].filter(Boolean).join("\n")
+
+      const parsed = await callOpenAIJSON({
+        systemInstruction: systemPrompt,
+        userText,
+        imageBuffer: mediaType === "image" ? mediaBuffer : null,
+        imageMimeType: mediaType === "image" ? mediaMimeType : null,
+      })
+
+      if (parsed && ["create_task", "update_task", "close_task", "ignore"].includes(parsed.action)) {
+        return {
+          ...parsed,
+          dept: parsed.dept || groupDept || "operations",
+          category: parsed.category || deptToArabic(parsed.dept || groupDept),
+          location: parsed.location || "",
+          priority: ["urgent", "normal", "low"].includes(parsed.priority) ? parsed.priority : "normal",
+          transcript: mediaType === "audio" ? effectiveText : undefined,
+          engine: "openai",
+        }
+      }
+    } catch (err) {
+      console.warn("[aiAnalyzer] OpenAI fallback:", err.message)
     }
-  } catch (err) {
-    console.warn("[aiAnalyzer] Gemini fallback to rules:", err.message)
   }
 
+  // 2) Try Gemini if configured
+  if (geminiKey) {
+    try {
+      const userText = [
+        `الجروب: ${groupName} (القسم الافتراضي: ${groupDept})`,
+        `الراسل: ${senderName || "غير معروف"}`,
+        hasMentions ? `الأشخاص المعمول لهم منشن (@): ${mentionedNames.join("، ")}` : `منشن: لا يوجد`,
+        quotedText ? `رداً على رسالة: "${quotedText}"` : "",
+        `الرسالة الحالية (${mediaType}): "${effectiveText || "(بدون نص)"}"`,
+        openListStr ? `أحدث المهام المفتوحة في هذا الجروب:\n${openListStr}` : `لا توجد مهام مفتوحة حالياً في هذا الجروب.`,
+      ].filter(Boolean).join("\n")
+
+      const parts = [{ text: userText }]
+      if (mediaBuffer && mediaMimeType && mediaBuffer.length <= 4 * 1024 * 1024) {
+        parts.push({
+          inlineData: {
+            mimeType: mediaMimeType,
+            data: mediaBuffer.toString("base64"),
+          },
+        })
+      }
+
+      const parsed = await callGeminiJSON(parts, systemPrompt)
+      if (parsed && ["create_task", "update_task", "close_task", "ignore"].includes(parsed.action)) {
+        return {
+          ...parsed,
+          dept: parsed.dept || groupDept || "operations",
+          category: parsed.category || deptToArabic(parsed.dept || groupDept),
+          location: parsed.location || "",
+          priority: ["urgent", "normal", "low"].includes(parsed.priority) ? parsed.priority : "normal",
+          engine: "gemini",
+        }
+      }
+    } catch (err) {
+      console.warn("[aiAnalyzer] Gemini fallback to rules:", err.message)
+    }
+  }
+
+  // 3) Rule-based Egyptian Arabic fallback
   return {
-    ...ruleBasedAnalyzeMessage({ text, quotedText, groupDept, hasMentions, mediaType }),
+    ...ruleBasedAnalyzeMessage({ text: effectiveText || text, quotedText, groupDept, hasMentions, mediaType }),
     engine: "rules",
   }
 }
@@ -268,10 +391,9 @@ export async function generateExecutiveSummary({ reportDate, shiftLabel, stats, 
     .map(([k, v]) => `${k}: ${v}`)
     .join(" | ")
 
-  const apiKey = GEMINI_API_KEY()
-  if (apiKey) {
-    try {
-      const prompt = `اكتب ملخصاً تنفيذياً عربياً رسمياً ومختصراً باللهجة الإدارية الواضحة لتقرير ${shiftLabel} ليوم ${formatShortDateAr(reportDate)}.
+  const openAiKey = OPENAI_API_KEY()
+  const geminiKey = GEMINI_API_KEY()
+  const summaryPrompt = `اكتب ملخصاً تنفيذياً عربياً رسمياً ومختصراً باللهجة الإدارية الواضحة لتقرير ${shiftLabel} ليوم ${formatShortDateAr(reportDate)}.
 الأرقام الفعلية:
 - إجمالي المهام/الأوردرات: ${stats.total}
 - أوردرات الصيانة: ${stats.maintenanceCount}
@@ -292,7 +414,29 @@ ${(openSample || []).slice(0, 12).map(t => `- [${deptToArabic(t.dept)}] ${t.titl
   "openOperationalHighlights": ["أهم بند تشغيلي مفتوح 1", "بند 2", "..."],
   "recommendations": ["توصية عملية 1", "توصية 2"]
 }`
-      const parsed = await callGeminiJSON([{ text: prompt }])
+
+  if (openAiKey) {
+    try {
+      const parsed = await callOpenAIJSON({
+        systemInstruction: "أنت مدير تشغيل خبير تصيغ تقارير تنفيذية عربية دقيقة ومختصرة. أعد JSON فقط.",
+        userText: summaryPrompt,
+      })
+      if (parsed?.executiveSummary) {
+        return {
+          executiveSummary: parsed.executiveSummary,
+          openOperationalHighlights: Array.isArray(parsed.openOperationalHighlights) ? parsed.openOperationalHighlights : [],
+          recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+          engine: "openai",
+        }
+      }
+    } catch (err) {
+      console.warn("[aiAnalyzer] Summary OpenAI fallback:", err.message)
+    }
+  }
+
+  if (geminiKey) {
+    try {
+      const parsed = await callGeminiJSON([{ text: summaryPrompt }])
       if (parsed?.executiveSummary) {
         return {
           executiveSummary: parsed.executiveSummary,

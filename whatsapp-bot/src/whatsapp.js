@@ -209,7 +209,7 @@ export class WhatsAppClient {
         let mediaBuffer = null
         if (
           (details.mediaType === "image" || details.mediaType === "audio") &&
-          process.env.GEMINI_API_KEY
+          (process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY)
         ) {
           try {
             mediaBuffer = await downloadMediaMessage(

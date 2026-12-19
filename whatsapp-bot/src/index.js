@@ -624,7 +624,7 @@ function subscribeConfigAndCommands() {
       connected: waClient.connected,
       monitoredGroupsCount: getActiveMonitoredGroups().length,
       mode: settings.mode,
-      aiMode: process.env.GEMINI_API_KEY ? "gemini" : "rules",
+      aiMode: process.env.OPENAI_API_KEY ? "openai" : process.env.GEMINI_API_KEY ? "gemini" : "rules",
     }).catch(() => {})
   }, 60000)
 }

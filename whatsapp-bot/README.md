@@ -20,9 +20,10 @@ Copy-Item .env.example .env
    - افتح Firebase Console → `snag-app-firebase` → Project Settings → **Service accounts**
    - اضغط **Generate new private key**
    - احفظ الملف باسم `serviceAccountKey.json` داخل مجلد `whatsapp-bot/` (لا ترفعه على GitHub أبداً!).
-2. **مفتاح Gemini AI (اختياري لكن مُوصى به):**
-   - ضعه في `GEMINI_API_KEY=...` لدعم فهم اللهجة المصرية بدقة عالية + تحليل صور الأعطال + تفريغ الفويس نوتس + كتابة الملخص التنفيذي.
-   - بدون المفتاح سيعمل البوت بالمحلل العربي المبني على القواعد (Rules Fallback).
+2. **مفتاح الذكاء الاصطناعي (OpenAI GPT مُفضّل، أو Gemini كبديل):**
+   - **OpenAI GPT (الأساسي):** ضع `OPENAI_API_KEY=...` (ويمكن تعديل `OPENAI_MODEL=gpt-4o-mini` أو `OPENAI_BASE_URL` لو كنت تستخدم مزوّد متوافق مع OpenAI API) — يدعم النصوص المصرية + الصور (Vision) + الفويس نوت (Whisper) + الملخص التنفيذي.
+   - **Gemini AI (بديل):** ضعه في `GEMINI_API_KEY=...`.
+   - بدون أي مفتاح سيعمل البوت بالمحلل العربي المبني على القواعد (Rules Fallback).
 
 ## 3) التشغيل وربط الرقم المخصص (QR)
 

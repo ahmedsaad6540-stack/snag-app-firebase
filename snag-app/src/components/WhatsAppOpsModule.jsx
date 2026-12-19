@@ -765,7 +765,11 @@ export default function WhatsAppOpsModule({ currentUser, notify, onAddSnag }) {
                     📊 {activeReport.shiftLabelAr || getShiftMeta(activeReport.shift).labelAr} — {formatDateShort(activeReport.reportDate)}
                   </div>
                   <span style={{ fontSize: 11, color: "#94a3b8" }}>
-                    {activeReport.aiEngine === "gemini" ? "🤖 Gemini AI" : "⚡ تحليل ذكي فوري"}
+                    {activeReport.aiEngine === "openai"
+                      ? "🤖 OpenAI GPT"
+                      : activeReport.aiEngine === "gemini"
+                        ? "🤖 Gemini AI"
+                        : "⚡ تحليل ذكي فوري"}
                     {activeReport.sentToGroup ? ` • ✅ ${tr("أُرسل للجروب", "Sent to Group")}` : ""}
                   </span>
                 </div>
